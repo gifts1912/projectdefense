@@ -1,0 +1,68 @@
+{
+  "name": "dsh-projectdefense",
+  "description": "Project Defense & Code Map: Trace requirements, Locate code evidence, Plan a defense demo. Local processing in DeepSeek Harness. Review before exporting.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Zhiyuan Vision",
+    "email": "contact@zhiyuanv.com",
+    "url": "https://zhiyuanv.com"
+  },
+  "homepage": "https://github.com/gifts1912/projectdefense",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gifts1912/projectdefense.git"
+  },
+  "license": "SEE LICENSE IN LICENSE.md",
+  "keywords": [
+    "毕业设计答辩",
+    "毕设",
+    "任务书",
+    "模拟答辩",
+    "答辩演示",
+    "源码核对",
+    "功能清单",
+    "毕业答辩",
+    "project defense",
+    "capstone",
+    "code review",
+    "thesis defense",
+    "traceability",
+    "demo plan",
+    "requirements",
+    "evidence",
+    "project-defense",
+    "code-review",
+    "thesis-defense",
+    "demo-plan",
+    "deepseek-harness",
+    "dsh-plugin",
+    "local-first",
+    "projectdefense",
+    "dsh",
+    "dsh-bundle"
+  ],
+  "type": "module",
+  "engines": {
+    "dsh": "0.4.0-rc.2"
+  },
+  "exports": {
+    ".": "./host.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar-documentpreview",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  }
+}
