@@ -1,7 +1,7 @@
 {
   "name": "dsh-projectdefense",
   "description": "Project Defense & Code Map: Trace requirements, Locate code evidence, Plan a defense demo. Local processing in DeepSeek Harness. Review before exporting.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "Zhiyuan Vision",
     "email": "contact@zhiyuanv.com",

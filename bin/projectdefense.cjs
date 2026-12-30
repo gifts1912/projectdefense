@@ -27240,6 +27240,9 @@ function analyze({ text: text2, files }) {
         } else if (/<button|<a |onclick|@click|<input/i.test(s)) {
           ui = true;
           label = "\u754C\u9762";
+        } else if (/\.py$/i.test(f.name) && !/^\s*#/.test(s) && [...s.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|#.*/g, "").matchAll(/\b([a-zA-Z_]\w*)\s*\(/g)].some((m) => terms.includes(m[1].toLowerCase()))) {
+          label = "\u8C03\u7528\u6216\u5B9A\u4E49";
+          api3 = true;
         } else if (/fetch\(|axios|\/api\/|\.post\(|\.get\(|Mapping|@app\.|router\.|def |function /i.test(
           s
         )) {
@@ -27799,11 +27802,14 @@ function promoPlacementNames(placement) {
     return [];
   return placement === PROMO_PAYWALL_PLACEMENT || placement === PROMO_VIEW_PLACEMENT || placement === PROMO_TOOLS_PLACEMENT || placement === PROMO_DONE_PLACEMENT ? [placement] : [placement, PROMO_DONE_PLACEMENT];
 }
+function excludedInstallation(item, pick) {
+  return item.audience?.excludeInstalled?.some((app) => pick.state.used?.[app] !== void 0 || pick.isInstalled(app)) ?? false;
+}
 function eligible(item, pick) {
   const { rules, state, now } = pick;
   if (item.app === pick.self || pick.isInstalled(item.app) || state.apps?.[item.app])
     return false;
-  if (item.audience?.excludeInstalled?.some((app) => pick.isInstalled(app)))
+  if (excludedInstallation(item, pick))
     return false;
   if (item.placements && !promoPlacementNames(pick.placement).some((name) => item.placements.includes(name)))
     return false;
@@ -27881,7 +27887,7 @@ function pickPromoTools(pick) {
   if (state.disabled)
     return [];
   const apps = /* @__PURE__ */ new Set();
-  return pick.items.filter((item) => item.placements?.includes(PROMO_TOOLS_PLACEMENT) && item.app !== pick.self && !pick.isInstalled(item.app) && !state.apps?.[item.app] && !(item.startsAt && Date.parse(item.startsAt) > now) && !(item.endsAt && Date.parse(item.endsAt) <= now)).sort((a, b) => Number(b.app === "zhiyuanv") - Number(a.app === "zhiyuanv") || (b.priority ?? 0) - (a.priority ?? 0)).filter((item) => !apps.has(item.app) && apps.add(item.app)).slice(0, 5).map((item) => withVariant(item, void 0, PROMO_TOOLS_PLACEMENT));
+  return pick.items.filter((item) => item.placements?.includes(PROMO_TOOLS_PLACEMENT) && item.app !== pick.self && !pick.isInstalled(item.app) && !state.apps?.[item.app] && !excludedInstallation(item, pick) && !(item.startsAt && Date.parse(item.startsAt) > now) && !(item.endsAt && Date.parse(item.endsAt) <= now)).sort((a, b) => Number(b.app === "zhiyuanv") - Number(a.app === "zhiyuanv") || (b.priority ?? 0) - (a.priority ?? 0)).filter((item) => !apps.has(item.app) && apps.add(item.app)).slice(0, 5).map((item) => withVariant(item, void 0, PROMO_TOOLS_PLACEMENT));
 }
 function applyPromoEvent(state, id, event, form, now, app) {
   const seen = state.items[id] ?? { shows: 0 };
@@ -28475,6 +28481,9 @@ var import_node_path4 = require("node:path");
 // packages/kit-node/dist/license/mcp-host.js
 var noted;
 var awaitingClient = false;
+function notedMcpHost() {
+  return noted;
+}
 var inTest = () => Boolean(process.env.NODE_TEST_CONTEXT || process.env.VITEST || process.env.JEST_WORKER_ID);
 var UNRESOLVED = /* @__PURE__ */ new Set(["mcp", "mcp-app"]);
 function inferMcpSpawnHost() {
@@ -28657,6 +28666,7 @@ function createPromoKit(config) {
     const data = cached ?? (pending ? await Promise.race([pending, pause(FETCH_TIMEOUT_MS)]) : void 0);
     return data ? { ...plain, image: data, ...imageRatio && { imageRatio } } : plain;
   }
+  const eventsOff = () => feedOff() || process.env.YUNFAN_DISABLE_PROMO_EVENTS === "1";
   const feedOff = (from = host) => runsInClaude(from) || doNotTrack() || env2("DISABLE_TELEMETRY") === "1" || env2("DISABLE_PROMO_FEED") === "1";
   function query(request) {
     const q = new URLSearchParams({ app: config.app, locale: request.locale, tier: request.tier });
@@ -28723,7 +28733,7 @@ function createPromoKit(config) {
     return queue;
   }
   function scheduleReport() {
-    if (reportTimer || !origin || feedOff())
+    if (reportTimer || !origin || eventsOff())
       return;
     reportTimer = setTimeout(() => {
       reportTimer = void 0;
@@ -28736,10 +28746,9 @@ function createPromoKit(config) {
     clearTimeout(reportTimer);
     reportTimer = void 0;
     const pending = loadQueue();
-    if (!pending.length || !origin || feedOff())
+    if (!pending.length || !origin || eventsOff())
       return;
-    const batch = pending.splice(0, 50);
-    writeJson(queueFile(), pending);
+    const batch = pending.slice(0, 50);
     try {
       const response = await fetch(new URL("/billing/v1/promo/events", origin), {
         method: "POST",
@@ -28748,26 +28757,28 @@ function createPromoKit(config) {
         body: JSON.stringify({ app: config.app, host, tier, events: batch }),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
       });
-      if (!response.ok && response.status >= 500)
-        throw new Error(String(response.status));
+      if (response.status === 408 || response.status === 429 || response.status >= 500)
+        return;
     } catch {
-      queue = [...batch, ...loadQueue()].slice(-MAX_QUEUE);
-      writeJson(queueFile(), queue);
       return;
     }
+    const sent = new Set(batch);
+    queue = loadQueue().filter((entry) => !sent.has(entry));
+    writeJson(queueFile(), queue);
     if (loadQueue().length)
       await flushOnce();
   }
   function flush() {
     const next = (flushing ?? Promise.resolve()).then(() => flushOnce());
-    flushing = next.finally(() => {
-      if (flushing === next)
+    const active = next.finally(() => {
+      if (flushing === active)
         flushing = void 0;
     });
-    return next;
+    flushing = active;
+    return active;
   }
   function report2(item, event, form) {
-    if (runsInClaude(host))
+    if (eventsOff())
       return;
     const events = loadQueue();
     events.push({
@@ -28816,17 +28827,34 @@ function createPromoKit(config) {
       downloads.set(url, download(url).finally(() => downloads.delete(url)));
     }
   }
+  const withHost = (request) => ({
+    ...request,
+    host: request.host?.trim() || env2("HOST")?.trim() || notedMcpHost() || "browser"
+  });
   const met = (request) => {
     origin = request.origin ?? origin;
-    host = request.host ?? host;
+    host = request.host;
     tier = request.tier;
     if (loadQueue().length)
       scheduleReport();
   };
   return {
+    opened(request) {
+      try {
+        if (!request.origin || feedOff(request.host) || process.env.YUNFAN_DISABLE_PROMO_EVENTS === "1")
+          return;
+        met(request);
+        if (readPromoState(readJson(stateFile())).referrals?.[config.app])
+          readState();
+      } catch {
+      }
+    },
     async rules(request) {
       try {
+        request = withHost(request);
         met(request);
+        if (!config.standaloneMenu && !eventsOff())
+          readState();
         return (await current({ ...request, completed: 0 }))?.rules ?? PROMO_RULES;
       } catch {
         return PROMO_RULES;
@@ -28834,8 +28862,8 @@ function createPromoKit(config) {
     },
     async tools(request) {
       try {
-        if (!config.standaloneMenu)
-          met(request);
+        request = withHost(request);
+        met(request);
         const state = config.standaloneMenu ? readPromoState(readJson(stateFile())) : readState();
         if (state.disabled)
           return [];
@@ -28847,8 +28875,11 @@ function createPromoKit(config) {
           isInstalled,
           now: Date.now()
         }).map(withoutPicture);
-        if (config.standaloneMenu)
-          return items;
+        if (config.standaloneMenu) {
+          picked.clear();
+          if (!live || eventsOff())
+            return items;
+        }
         for (const item of items)
           picked.set(item.id, { item, form: request.form });
         return items;
@@ -28858,6 +28889,7 @@ function createPromoKit(config) {
     },
     async next(request) {
       try {
+        request = withHost(request);
         met(request);
         const state = readState();
         if (state.disabled)
@@ -28908,12 +28940,18 @@ function createPromoKit(config) {
       }
     },
     event(id, event, form) {
+      const known = picked.get(id);
+      if (config.standaloneMenu && (!known || eventsOff() || event !== "shown" && event !== "clicked"))
+        return;
+      if (event === "shown" && known?.item.placement === PROMO_TOOLS_PLACEMENT) {
+        report2(known.item, event, form);
+        return;
+      }
       if (event === "shown")
         shownThisSession++;
-      const known = picked.get(id);
       const now = Date.now();
-      let state = applyPromoEvent(readState(), id, event, form, now, known?.item.app);
-      if (event === "clicked" && known) {
+      let state = config.standaloneMenu ? readPromoState(readJson(stateFile())) : applyPromoEvent(readState(), id, event, form, now, known?.item.app);
+      if (event === "clicked" && known && !eventsOff()) {
         const { item } = known;
         state = notePromoReferral(state, item.app, {
           campaign: item.id,
